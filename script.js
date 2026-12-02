@@ -233,6 +233,18 @@ const ui = {
 const member = id => state.members.find(m => m.id === id);
 const cur = () => member(state.session.userId) || state.members[0];
 const isCoord = () => state.session.role === 'coord';
+// Reglas de acceso: la vista de coordinación solo admite cuentas de Coordinación; la de integrante, el resto.
+const isCoordUser = m => !!m && m.role === 'Coordinación';
+const roleOfUser = m => (isCoordUser(m) ? 'coord' : 'member');
+const usersFor = role => state.members.filter(m => roleOfUser(m) === role);
+const demoUsersFor = role => usersFor(role).filter(m => m.demo);
+function syncRole() { state.session.role = roleOfUser(cur()); }
+function pickRole(role) {
+  if (roleOfUser(cur()) === role) return;
+  const next = demoUsersFor(role)[0] || usersFor(role)[0];
+  if (next) state.session.userId = next.id;
+  syncRole(); save();
+}
 const eventById = id => state.events.find(e => e.id === id);
 const sortedEvents = () => [...state.events].sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time));
 const upcoming = () => sortedEvents().filter(e => e.date >= todayISO());
@@ -357,10 +369,11 @@ function eventCard(ev) {
 }
 
 function memberOptions(selected) {
-  const demo = state.members.filter(m => m.demo);
-  const rest = state.members.filter(m => !m.demo);
+  const group = usersFor(state.session.role);
+  const demo = group.filter(m => m.demo);
+  const rest = group.filter(m => !m.demo);
   const opt = m => `<option value="${m.id}" ${m.id === selected ? 'selected' : ''}>${esc(m.name)} — ${esc(m.role)}</option>`;
-  return `<optgroup label="Integrantes de la demo">${demo.map(opt).join('')}</optgroup><optgroup label="Otros integrantes (${rest.length})">${rest.map(opt).join('')}</optgroup>`;
+  return `<optgroup label="${isCoord() ? 'Cuentas de coordinación' : 'Integrantes de la demo'}">${demo.map(opt).join('')}</optgroup>${rest.length ? `<optgroup label="Otros integrantes (${rest.length})">${rest.map(opt).join('')}</optgroup>` : ''}`;
 }
 
 /* ----------------------------------------------------------
@@ -620,15 +633,17 @@ function viewProblema() {
    11. ESTRUCTURA: bienvenida + shell
    ---------------------------------------------------------- */
 function welcomeHTML() {
-  const demo = state.members.filter(m => m.demo);
+  syncRole();
+  const demo = demoUsersFor(state.session.role);
   return `<main class="welcome">${themeBtn('theme-fab')}<div class="welcome-card">
     <div class="w-tag">// prototipo académico · datos ficticios</div>
     <div class="w-logo">CASA JIRÓN</div>
     <div class="w-sub">Plataforma de Autogestión Cultural</div>
     <p class="w-desc">Organizamos nuestros eventos, compartimos responsabilidades y fortalecemos la autogestión.</p>
-    <div class="w-label">Elegí con quién ingresar (demo, sin contraseñas)</div>
-    <div class="user-grid" role="radiogroup" aria-label="Integrante demostrativo">${demo.map(m => `<button class="user-card ${m.id === state.session.userId ? 'on' : ''}" role="radio" aria-checked="${m.id === state.session.userId}" data-action="pick-user" data-id="${m.id}">${avatar(m, 'lg')}<b>${esc(m.name)}</b><small>${esc(m.role)}</small></button>`).join('')}</div>
+    <div class="w-label">${isCoord() ? 'Cuentas de coordinación' : 'Cuentas de integrantes'} · demo, sin contraseñas</div>
+    <div class="user-grid ${demo.length < 3 ? 'few' : ''}" role="radiogroup" aria-label="Integrante demostrativo">${demo.map(m => `<button class="user-card ${m.id === state.session.userId ? 'on' : ''}" role="radio" aria-checked="${m.id === state.session.userId}" data-action="pick-user" data-id="${m.id}">${avatar(m, 'lg')}<b>${esc(m.name)}</b><small>${esc(m.role)}</small></button>`).join('')}</div>
     <div class="w-role"><span class="w-label" style="margin:0">Vista</span><div class="seg" role="radiogroup"><button class="${state.session.role === 'coord' ? 'on' : ''}" data-action="set-role" data-role="coord">Vista de coordinación</button><button class="${state.session.role === 'member' ? 'on' : ''}" data-action="set-role" data-role="member">Vista de integrante</button></div></div>
+    <p class="w-hint">${isCoord() ? 'Solo las cuentas de coordinación pueden ingresar a esta vista.' : 'Solo los integrantes pueden ingresar a esta vista.'}</p>
     <button class="btn btn-primary btn-lg" data-action="enter">Ingresar a la plataforma ${icon('arrow')}</button>
     <div class="w-foot">Complejo de Arte · La Plata · desde 2021<br>TP final · Introducción a los Lenguajes de Programación · FPyCS · UNLP</div>
   </div></main>`;
@@ -653,7 +668,13 @@ function shellHTML() {
   const moreBadge = MORE_ROUTES.reduce((n, id) => n + (id === 'reservas' ? navBadge(id) : 0), 0);
   const tabHtml = tabs.map(([id, label, ic]) => { const b = navBadge(id); return `<button class="tab ${ui.route === id ? 'active' : ''}" data-route="${id}" aria-label="${label}">${icon(ic)}<span>${label}</span>${b ? `<i class="dot ${id === 'cobertura' ? '' : 'cyan'}">${b}</i>` : ''}</button>`; }).join('')
     + `<button class="tab ${MORE_ROUTES.includes(ui.route) ? 'active' : ''}" data-action="open-more" aria-label="Más secciones">${icon('grid')}<span>Más</span>${moreBadge ? `<i class="dot">${moreBadge}</i>` : ''}</button>`;
+  const sideNav = ROUTES.map(r => { const b = navBadge(r.id); return `<button class="nav-item ${ui.route === r.id ? 'active' : ''}" data-route="${r.id}">${icon(r.icon)}<span>${esc(r.label)}</span>${b ? `<i class="badge ${r.id === 'cobertura' ? 'bad' : ''}">${b}</i>` : ''}</button>`; }).join('');
   return `<div class="app">
+    <aside class="sidebar" aria-label="Menú principal">
+      <div class="brand"><div class="brand-logo">J</div><div><div class="brand-name">CASA JIRÓN</div><div class="brand-sub">Autogestión cultural</div></div></div>
+      <nav class="nav">${sideNav}</nav>
+      <div class="side-foot"><button class="side-user" data-action="open-profile">${avatar(me)}<span><b>${esc(me.name)}</b><small>${esc(me.role)} · ${isCoord() ? 'Vista coordinación' : 'Vista integrante'}</small></span></button></div>
+    </aside>
     <header class="appbar">
       <div class="brand-logo">J</div>
       <div class="appbar-title"><small>Casa Jirón · ${isCoord() ? 'Coordinación' : 'Integrante'}</small>${esc(route.short || route.label)}</div>
@@ -775,8 +796,8 @@ function modalProfile() {
   return { size: '', html: `
     <div class="dialog-head"><div class="profile-head">${avatar(me, 'lg')}<div><h2 id="dlg-title">${esc(me.name)}</h2><span class="chip cyan">${esc(me.role)}</span></div></div><button class="icon-btn" data-action="close-modal" aria-label="Cerrar">${icon('x')}</button></div>
     <div class="dialog-body">
-      <div class="field" style="margin-bottom:.4rem"><label for="pf-user">Integrante (demostrativo, sin contraseña)</label><select id="pf-user" data-change="user">${memberOptions(me.id)}</select></div>
-      <div class="setting"><div>Vista<small>Qué puede hacer esta persona</small></div><div class="seg"><button class="${isCoord() ? 'on' : ''}" data-action="set-role" data-role="coord">Coordinación</button><button class="${!isCoord() ? 'on' : ''}" data-action="set-role" data-role="member">Integrante</button></div></div>
+      <div class="field" style="margin-bottom:.4rem"><label for="pf-user">${isCoord() ? 'Cuenta de coordinación' : 'Integrante'} (demostrativo, sin contraseña)</label><select id="pf-user" data-change="user">${memberOptions(me.id)}</select></div>
+      <div class="setting"><div>Vista<small>Para cambiar de vista, cerrá sesión</small></div><span class="chip ${isCoord() ? 'pink' : 'cyan'}">${isCoord() ? 'Coordinación' : 'Integrante'}</span></div>
       <div class="setting"><div>Apariencia<small>Modo ${theme === 'dark' ? 'oscuro' : 'claro'} activado</small></div><button class="btn btn-ghost btn-sm" data-action="toggle-theme">${icon(theme === 'dark' ? 'sun' : 'moon')} Modo ${theme === 'dark' ? 'claro' : 'oscuro'}</button></div>
       <div class="setting"><div>Datos de la demo<small>Vuelve a los datos iniciales</small></div><button class="btn btn-ghost btn-sm" data-action="reset-demo">${icon('refresh')} Restablecer</button></div>
       <button class="btn btn-danger btn-block" data-action="logout" style="margin-top:1rem">${icon('logout')} Cerrar sesión</button>
@@ -863,8 +884,8 @@ function closeModalSilent() { ui.modal = null; document.body.classList.remove('m
    14. EVENTOS DE INTERFAZ (delegación)
    ---------------------------------------------------------- */
 const H = {
-  'pick-user': t => { state.session.userId = t.dataset.id; state.session.role = t.dataset.id === 'm1' ? 'coord' : 'member'; save(); render(); },
-  'set-role': t => { state.session.role = t.dataset.role; save(); render(); },
+  'pick-user': t => { state.session.userId = t.dataset.id; syncRole(); save(); render(); },
+  'set-role': t => { pickRole(t.dataset.role); render(); },
   enter: () => { ui.entered = true; ui.lastKpi = {}; const h = (location.hash || '').replace('#', ''); ui.route = ROUTES.some(r => r.id === h) ? h : 'inicio'; ui.routeChanged = true; render(); },
   'toggle-theme': () => { theme = theme === 'dark' ? 'light' : 'dark'; try { localStorage.setItem(THEME_KEY, theme); } catch (e) { /* ignorar */ } applyTheme(); render(); },
   logout: () => { ui.entered = false; closeModalSilent(); render(); },
@@ -913,7 +934,7 @@ document.addEventListener('click', e => {
 
 document.addEventListener('change', e => {
   const t = e.target.closest('[data-change]'); if (!t) return;
-  if (t.dataset.change === 'user') { state.session.userId = t.value; save(); render(); }
+  if (t.dataset.change === 'user') { state.session.userId = t.value; syncRole(); save(); render(); }
   if (t.dataset.change === 'att-event') { ui.attEvent = t.value; render(); }
 });
 
@@ -990,6 +1011,7 @@ window.addEventListener('hashchange', () => {
 /* ----------------------------------------------------------
    15. ARRANQUE
    ---------------------------------------------------------- */
+syncRole();
 render();
 // Pequeña ayuda para depurar / demostrar desde la consola del navegador
 window.CasaJiron = { get state() { return state; }, reset() { state = buildSeed(); save(); render(); } };
