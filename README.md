@@ -28,3 +28,4 @@ Todos los datos son ficticios y viven en el navegador (localStorage opcional).
 - Pestañas abajo: Inicio, Calendario, Mis turnos, Cobertura y Más (Eventos, Inventario, Asistencia, Reservas, ¿Qué problema resolvemos?).
 - Arriba a la derecha, tu perfil: cambiar de integrante, vista de coordinación/integrante, modo claro/oscuro, restablecer demo y salir.
 - Las ventanas son hojas que suben desde abajo; se cierran arrastrando hacia abajo o con la X.
+
